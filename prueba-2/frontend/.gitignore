@@ -1,3 +1,7 @@
+# Generated / read by deploy.sh
+/build
+.env.deploy
+
 # Logs
 logs
 *.log
