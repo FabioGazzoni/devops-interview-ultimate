@@ -1,0 +1,160 @@
+name: prueba-3
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - prueba-3/index.html
+      - prueba-3/Dockerfile
+  pull_request:
+    branches: [main]
+    paths:
+      - prueba-3/index.html
+      - prueba-3/Dockerfile
+
+permissions:
+  contents: read
+
+# Values come from `terraform output` in prueba-3/infra/envs/prod.
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+  ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+  ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
+  ECS_SERVICE: ${{ vars.ECS_SERVICE }}
+  ECS_TASK_FAMILY: ${{ vars.ECS_TASK_FAMILY }}
+  ECS_CONTAINER_NAME: ${{ vars.ECS_CONTAINER_NAME }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Dockerfile (hadolint)
+        uses: hadolint/hadolint-action@v3.5.0
+        with:
+          dockerfile: prueba-3/Dockerfile
+
+      - name: index.html (htmlhint)
+        run: npx --yes htmlhint@1 prueba-3/index.html
+
+  build:
+    needs: lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build image
+        run: docker build -t prueba3:${{ github.sha }} prueba-3
+
+      - name: Smoke test
+        run: |
+          docker run -d --name smoke -p 8080:80 prueba3:${{ github.sha }}
+          curl -fsS --retry 5 --retry-all-errors --retry-delay 1 http://localhost:8080/ | diff - prueba-3/index.html
+          docker rm -f smoke
+
+      # Everything below runs only on main.
+
+      - name: Preflight - variables
+        if: github.event_name == 'push'
+        run: |
+          missing=0
+          for name in AWS_REGION AWS_ROLE_ARN ECR_REPOSITORY ECS_CLUSTER ECS_SERVICE ECS_TASK_FAMILY ECS_CONTAINER_NAME; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository variable $name is not set"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - name: AWS credentials
+        if: github.event_name == 'push'
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Preflight - infrastructure
+        if: github.event_name == 'push'
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+
+          aws ecr describe-repositories --repository-names "$ECR_REPOSITORY" > /dev/null \
+            || fail "ECR repository $ECR_REPOSITORY not found"
+
+          aws ecs describe-task-definition --task-definition "$ECS_TASK_FAMILY" > /dev/null \
+            || fail "Task definition family $ECS_TASK_FAMILY not found"
+
+          status=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+            --query 'services[0].status' --output text)
+          [ "$status" = "ACTIVE" ] || fail "Service $ECS_SERVICE is not ACTIVE in cluster $ECS_CLUSTER (got: $status)"
+
+          instances=$(aws ecs describe-clusters --clusters "$ECS_CLUSTER" \
+            --query 'clusters[0].registeredContainerInstancesCount' --output text)
+          [ "$instances" != "None" ] && [ "$instances" -ge 1 ] \
+            || fail "Cluster $ECS_CLUSTER has no registered EC2 instance"
+
+      - name: Login to ECR
+        if: github.event_name == 'push'
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # The image tested above is the one pushed; the tag is the commit SHA.
+      - name: Push image
+        if: github.event_name == 'push'
+        run: |
+          image=${{ steps.ecr.outputs.registry }}/$ECR_REPOSITORY:${{ github.sha }}
+          docker tag prueba3:${{ github.sha }} "$image"
+          docker push "$image"
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    # A deploy waits for the running one instead of racing it.
+    concurrency:
+      group: prueba-3-deploy
+      cancel-in-progress: false
+    steps:
+      - name: AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Only to rebuild the image URI: job outputs that contain the masked
+      # account id are dropped between jobs.
+      - name: Login to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Download current task definition
+        run: |
+          aws ecs describe-task-definition --task-definition "$ECS_TASK_FAMILY" \
+            --query taskDefinition > task-definition.json
+
+      - name: Set new image
+        id: render
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: ${{ env.ECS_CONTAINER_NAME }}
+          image: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+
+      # Fails if the service does not stabilize; the ECS circuit breaker then
+      # rolls the service back to the previous revision.
+      - name: Deploy to ECS
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render.outputs.task-definition }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          service: ${{ env.ECS_SERVICE }}
+          wait-for-service-stability: true
+          wait-for-minutes: 10
