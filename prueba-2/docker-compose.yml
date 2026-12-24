@@ -1,0 +1,41 @@
+services:
+
+  db:
+    container_name: database
+    image: postgres:12.0-alpine
+    env_file: ./backend/.env.postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  backend:
+    build: ./backend
+    env_file: ./backend/.env.postgres
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - db
+      - default
+    ports:
+      - 8000:8000
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - 3000:80
+
+networks:
+  db:
+    internal: true
+
+volumes:
+  postgres_data:

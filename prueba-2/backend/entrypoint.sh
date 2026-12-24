@@ -18,9 +18,16 @@ fi
 # We have base custom user model so need to makemigrations out of box
 
 python manage.py makemigrations core
-python manage.py flush --no-input
+# Wiping the DB and loading the test user is only for local runs (RESET_DB=1).
+if [ "$RESET_DB" = "1" ]
+then
+    python manage.py flush --no-input
+fi
 python manage.py migrate
-python manage.py loaddata initial_data.json
+if [ "$RESET_DB" = "1" ]
+then
+    python manage.py loaddata initial_data.json
+fi
 # python manage.py collectstatic --noinput
 python manage.py runserver 0.0.0.0:8000
 
