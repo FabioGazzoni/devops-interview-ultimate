@@ -9,7 +9,7 @@
 | Prueba | Consigna base | Desafío adicional |
 |--------|:-------------:|:-----------------:|
 | 1 — Diagrama de Red | ✅ | ❌ |
-| 2 — Deployment Django + React.js | ✅ | ❌ |
+| 2 — Deployment Django + React.js | ✅ | ✅ |
 | 3 — CI/CD con nginx | ✅ | ❌ |
 
 ## Índice
@@ -17,7 +17,7 @@
 | Prueba | Descripción | Documentación |
 |--------|-------------|---------------|
 | 1 — Diagrama de Red | Arquitectura de una aplicación web en AWS con alta disponibilidad y cargas variables. | [prueba-1/README.md](prueba-1/README.md) |
-| 2 — Deployment Django + React.js | Dockerfiles del backend y del frontend y un `docker-compose.yml` que levanta todos los servicios. | [prueba-2/README.md](prueba-2/README.md) |
+| 2 — Deployment Django + React.js | Dockerfiles del backend y del frontend y un `docker-compose.yml` que levanta todos los servicios. Desafío adicional: despliegue en Kubernetes local con k3d. | [prueba-2/README.md](prueba-2/README.md), [desafío adicional](prueba-2/desafio_adicional/README.md) |
 | 3 — CI/CD con nginx | Imagen nginx y pipeline de GitHub Actions que buildea y actualiza el servicio ante cambios en `index.html`. | [prueba-3/README.md](prueba-3/README.md) |
 
 ## Uso de IA

@@ -1,0 +1,26 @@
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: prueba-2
+servers: 1
+agents: 1
+ports:
+  # Host port 80 -> k3d load balancer -> Traefik
+  - port: 80:80
+    nodeFilters:
+      - loadbalancer
+options:
+  k3s:
+    # Only pod apps running on the agent node, and not on the server node.
+    extraArgs:
+      - arg: --node-taint=workload=app:NoSchedule
+        nodeFilters:
+          - agent:0
+    nodeLabels:
+      - label: workload=app
+        nodeFilters:
+          - agent:0
+  kubeconfig:
+    updateDefaultKubeconfig: true
+    # Keep the current kubectl context, not this cluster's context.
+    switchCurrentContext: false

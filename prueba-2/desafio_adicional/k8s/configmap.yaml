@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  POSTGRES_USER: user
+  POSTGRES_DB: core
+  DATABASE: postgres
+  SQL_HOST: db
+  SQL_PORT: "5432"
+  SQL_DATABASE: core
+  SQL_USER: user
+  DEBUG: "0"
+  # The PVC keeps the data between pod restarts: do not wipe it on start.
+  RESET_DB: "0"
